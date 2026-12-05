@@ -68,4 +68,97 @@ namespace dlog {
     };
 
 
+    class RecordBase {
+    public:
+        explicit RecordBase(Level level) : level_(level) {}
+        virtual ~RecordBase() = default;
+
+        Level level() const { return level_; }
+        virtual std::string format() const = 0;
+    private:
+        Level level_;
+    };
+
+    template <typename Fmt, typename... Ts>
+    class Record : public RecordBase {
+    public:
+        // As&& - forwarding reference, аргументы доходят до конструктора tuple без копий
+        template <typename... As>
+        explicit Record(Level level, As&&... as)
+            : RecordBase(level), args_(std::forward<As>(as)...) {}
+
+        std::string format() const override {
+            std::ostringstream os;
+            constexpr std::string_view fmt = Fmt::str();
+            std::size_t pos = 0;
+
+            // печатаем кусок до очередного {} и сам аргумент
+            auto put = [&os, &pos, fmt](const auto& value) {
+                std::size_t p = fmt.find("{}", pos);
+                os << fmt.substr(pos, p - pos) << value;
+                pos = p + 2;
+            };
+            std::apply([&put](const auto&... values) { (put(values), ...); }, args_);
+            (void)put;
+
+            os << fmt.substr(pos);
+            return os.str();
+        }
+    private:
+        std::tuple<Ts...> args_;
+    };
+
+
+    class Logger {
+    public:
+        explicit Logger(std::unique_ptr<Sink> sink = std::make_unique<ConsoleSink>())
+            : sink_(std::move(sink)) {}
+
+        void setLevel(Level level) { minLevel_ = level; }
+        void setSink(std::unique_ptr<Sink> sink) { sink_ = std::move(sink); }
+        std::size_t pending() const { return queue_.size(); }
+
+        template <typename Fmt, typename... Args>
+        void debug(Fmt fmt, Args&&... args) {
+            log(Level::Debug, fmt, std::forward<Args>(args)...);
+        }
+
+        template <typename Fmt, typename... Args>
+        void info(Fmt fmt, Args&&... args) {
+            log(Level::Info, fmt, std::forward<Args>(args)...);
+        }
+
+        template <typename Fmt, typename... Args>
+        void warn(Fmt fmt, Args&&... args) {
+            log(Level::Warn, fmt, std::forward<Args>(args)...);
+        }
+
+        template <typename Fmt, typename... Args>
+        void error(Fmt fmt, Args&&... args) {
+            log(Level::Error, fmt, std::forward<Args>(args)...);
+        }
+
+        void flush() {
+            for (const auto& record : queue_) {
+                sink_->write(record->level(), record->format());
+            }
+            queue_.clear();
+        }
+    private:
+        template <typename Fmt, typename... Args>
+        void log(Level level, Fmt, Args&&... args) {
+            static_assert(countPlaceholders(Fmt::str()) == sizeof...(Args),
+                          "number of arguments does not match number of {} in format string");
+
+            if (static_cast<int>(level) < static_cast<int>(minLevel_)) {
+                return; // запись не создаётся, аргументы не трогаем
+            }
+            queue_.push_back(std::make_unique<Record<Fmt, std::decay_t<Args>...>>(
+                level, std::forward<Args>(args)...));
+        }
+
+        std::unique_ptr<Sink> sink_;
+        Level minLevel_ = Level::Debug;
+        std::vector<std::unique_ptr<RecordBase>> queue_;
+    };
 }

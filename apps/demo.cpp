@@ -4,7 +4,7 @@
 #include <ostream>
 #include <string>
 
-// типы из раздела 8.1 для проверки копирований и перемещений
+
 struct Counter {
     static inline int copies = 0;
     static inline int moves = 0;
@@ -35,6 +35,7 @@ void printCounter(const char* what) {
 int main() {
     using dlog::Level;
     using dlog::Logger;
+    using dlog::log;
 
     std::cout << "=== свой Logger ===\n";
     Logger lg;
@@ -59,18 +60,6 @@ int main() {
     lg.flush();
 
 
-    std::cout << "\n=== StringSink ===\n";
-    auto sinkOwner = std::make_unique<dlog::StringSink>();
-    dlog::StringSink* sink = sinkOwner.get();
-    Logger slg(std::move(sinkOwner));
-    slg.info(DLOG_FMT("a = {}, b = {}"), 1, "two");
-    slg.warn(DLOG_FMT("literal"));
-    slg.flush();
-    for (const auto& line : sink->lines()) {
-        std::cout << line << '\n';
-    }
-
-
     std::cout << "\n=== копирования и перемещения ===\n";
     Logger clg(std::make_unique<dlog::StringSink>());
 
@@ -89,6 +78,7 @@ int main() {
     clg.info(DLOG_FMT("{}"), Counter(3));
     printCounter("rvalue Counter(3)");
 
+
     clg.setLevel(Level::Error);
     Counter::reset();
     clg.info(DLOG_FMT("{}"), c);
@@ -100,7 +90,11 @@ int main() {
     clg.flush();
 
 
+    std::cout << "\n=== фасад log ===\n";
+    log::info(DLOG_FMT("user {} logged in"), user);
+    log::warn(DLOG_FMT("disk usage {}%"), 93);
+    log::error(DLOG_FMT("{} + {} = {}"), 2, 2, 4);
+    std::cout << "pending = " << log::instance().pending() << '\n';
+    log::flush();
 
-    // не скомпилируется:
-    // lg.info(DLOG_FMT("x = {}, y = {}"), 1);
 }

@@ -16,7 +16,6 @@
 namespace dlog {
     enum class Level { Debug = 0, Info = 1, Warn = 2, Error = 3 };
 
-    // число вхождений "{}" в строке
     constexpr std::size_t countPlaceholders(std::string_view s) {
         std::size_t count = 0;
         std::size_t i = 0;
@@ -82,7 +81,6 @@ namespace dlog {
     template <typename Fmt, typename... Ts>
     class Record : public RecordBase {
     public:
-        // As&& - forwarding reference, аргументы доходят до конструктора tuple без копий
         template <typename... As>
         explicit Record(Level level, As&&... as)
             : RecordBase(level), args_(std::forward<As>(as)...) {}
@@ -92,7 +90,6 @@ namespace dlog {
             constexpr std::string_view fmt = Fmt::str();
             std::size_t pos = 0;
 
-            // печатаем кусок до очередного {} и сам аргумент
             auto put = [&os, &pos, fmt](const auto& value) {
                 std::size_t p = fmt.find("{}", pos);
                 os << fmt.substr(pos, p - pos) << value;
@@ -151,7 +148,7 @@ namespace dlog {
                           "number of arguments does not match number of {} in format string");
 
             if (static_cast<int>(level) < static_cast<int>(minLevel_)) {
-                return; // запись не создаётся, аргументы не трогаем
+                return;
             }
             queue_.push_back(std::make_unique<Record<Fmt, std::decay_t<Args>...>>(
                 level, std::forward<Args>(args)...));
@@ -160,5 +157,35 @@ namespace dlog {
         std::unique_ptr<Sink> sink_;
         Level minLevel_ = Level::Debug;
         std::vector<std::unique_ptr<RecordBase>> queue_;
+    };
+
+
+    struct log {
+        static Logger& instance() {
+            static Logger logger;
+            return logger;
+        }
+
+        template <typename Fmt, typename... Args>
+        static void debug(Fmt fmt, Args&&... args) {
+            instance().debug(fmt, std::forward<Args>(args)...);
+        }
+
+        template <typename Fmt, typename... Args>
+        static void info(Fmt fmt, Args&&... args) {
+            instance().info(fmt, std::forward<Args>(args)...);
+        }
+
+        template <typename Fmt, typename... Args>
+        static void warn(Fmt fmt, Args&&... args) {
+            instance().warn(fmt, std::forward<Args>(args)...);
+        }
+
+        template <typename Fmt, typename... Args>
+        static void error(Fmt fmt, Args&&... args) {
+            instance().error(fmt, std::forward<Args>(args)...);
+        }
+
+        static void flush() { instance().flush(); }
     };
 }
